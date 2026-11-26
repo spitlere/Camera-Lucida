@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Digital Camera Lucida Studio</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            studio: {
+              950: '#09090b',
+              900: '#121215',
+              800: '#1c1c21',
+              700: '#27272e',
+              accent: '#f59e0b', // Warm studio amber
+              accentHover: '#d97706',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom range slider styling for tactile studio feel */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #f59e0b;
+      border: 2px solid #09090b;
+      margin-top: -6px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      transition: transform 0.1s ease, background-color 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #fbbf24;
+    }
+
+    input[type="range"]:active::-webkit-slider-thumb {
+      transform: scale(1.25);
+    }
+
+    /* Prevent pull-to-refresh and unintended browser touch gestures on canvas */
+    html, body {
+      overscroll-behavior: none;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      background-color: #09090b;
+    }
+
+    /* Subtle glassmorphism panels */
+    .glass-panel {
+      background: rgba(18, 18, 21, 0.82);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+    }
+
+    /* Grid overlays */
+    .grid-thirds {
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.25) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.25) 1px, transparent 1px);
+      background-size: 33.3333% 33.3333%;
+      background-position: -1px -1px;
+    }
+
+    .grid-squares {
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.16) 1px, transparent 1px);
+      background-size: 48px 48px;
+    }
+
+    /* Safe-area aware bottom-right floating hamburger button & popover */
+    .fab-hamburger {
+      bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+      right: calc(20px + env(safe-area-inset-right, 0px));
+    }
+
+    .control-popover {
+      bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+      right: calc(20px + env(safe-area-inset-right, 0px));
+      max-height: calc(100dvh - 112px - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px));
+    }
+
+    /* Custom scrollbar for small panels */
+    ::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body class="w-screen h-screen overflow-hidden text-zinc-100 font-sans antialiased relative">
+
+  <!-- ===================================================================== -->
+  <!-- 1. LIVE CAMERA FEED, MAIN BLEND CANVAS & FALLBACK LAYER              -->
+  <!-- ===================================================================== -->
+  <div id="stage" class="relative w-full h-full flex items-center justify-center bg-studio-950 overflow-hidden">
+    
+    <!-- Hidden Live Camera Video Element feeding the main real-time blend canvas -->
+    <video id="camera-feed" autoplay playsinline muted class="sr-only pointer-events-none"></video>
+
+    <!-- Main Full-Viewport Live Camera + Reference Blend Canvas -->
+    <canvas id="lucida-canvas" class="block w-full h-full touch-none select-none cursor-grab active:cursor-grabbing"></canvas>
+
+    <!-- Unobtrusive Central Gesture Prompt (Disappears automatically once stream starts) -->
+    <div id="gesture-start-banner" class="hidden fixed inset-0 z-20 flex items-center justify-center p-5 pointer-events-none">
+      <button id="btn-enable-camera" class="glass-panel pointer-events-auto px-6 py-4 rounded-2xl border border-amber-500/40 hover:border-amber-400 bg-studio-900/90 active:scale-95 transition flex items-center gap-3.5 shadow-2xl">
+        <div class="w-11 h-11 rounded-xl bg-amber-500 text-zinc-950 flex items-center justify-center shrink-0">
+          <i data-lucide="camera" class="w-6 h-6"></i>
+        </div>
+        <div class="text-left">
+          <p class="text-sm sm:text-base font-semibold text-white">Tap to Enable Camera</p>
+          <p class="text-xs text-zinc-400">Start live view & reference blending</p>
+        </div>
+      </button>
+    </div>
+
+    <!-- Camera Fallback / Permission Denied / Insecure Context State -->
+    <div id="camera-fallback" class="hidden absolute inset-0 flex flex-col items-center justify-center p-5 text-center bg-gradient-to-b from-studio-900/95 to-studio-950/95 backdrop-blur-md z-20">
+      <div class="glass-panel max-w-md w-full p-6 sm:p-7 rounded-2xl border border-zinc-800 space-y-4">
+        <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+          <i data-lucide="camera-off" class="w-7 h-7"></i>
+        </div>
+        <div class="space-y-1.5">
+          <h2 id="fallback-title" class="text-lg sm:text-xl font-semibold text-white">Camera Access Unavailable</h2>
+          <p id="fallback-message" class="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+            Allow camera access in your mobile browser to see the live view beneath your reference image.
+          </p>
+        </div>
+        <div class="bg-studio-950/80 rounded-xl p-3.5 text-left text-xs text-zinc-400 space-y-1.5 border border-zinc-800/90">
+          <p class="font-medium text-zinc-200 flex items-center gap-1.5">
+            <i data-lucide="shield-alert" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i> Mobile & HTTPS Requirements:
+          </p>
+          <ul class="list-disc list-inside space-y-1 text-zinc-400">
+            <li>Mobile browsers require <span class="text-amber-300 font-mono">HTTPS</span> (or <span class="text-zinc-200 font-mono">localhost</span>). Opening via <span class="text-amber-300 font-mono">file://</span> or plain <span class="text-zinc-200 font-mono">http://</span> on a phone will block camera access.</li>
+            <li>On iOS Safari / Android Chrome, tap the <span class="text-zinc-200">AA / Lock / Site Settings</span> icon in the address bar and set Camera to <span class="text-zinc-200">Allow</span>.</li>
+            <li>Close other apps (Zoom, Instagram, other tabs) that may hold the camera lock.</li>
+          </ul>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
+          <button id="btn-fallback-enable" class="flex-1 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs sm:text-sm transition flex items-center justify-center gap-2">
+            <i data-lucide="video" class="w-4 h-4"></i> Enable Phone Camera
+          </button>
+          <button id="btn-retry-camera" class="flex-1 py-2.5 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium text-xs sm:text-sm transition flex items-center justify-center gap-2">
+            <i data-lucide="refresh-cw" class="w-4 h-4"></i> Retry Camera
+          </button>
+          <button id="btn-paper-mode" class="py-2.5 px-3.5 rounded-xl bg-zinc-800/70 hover:bg-zinc-700 text-zinc-300 font-medium text-xs sm:text-sm transition flex items-center justify-center gap-1.5">
+            <i data-lucide="file-text" class="w-4 h-4"></i> Paper
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 2. REFERENCE IMAGE OVERLAY & UPLOAD PROMPT LAYER                    -->
+    <!-- =================================================================== -->
+    <div id="overlay-viewport" class="absolute inset-0 flex items-center justify-center overflow-hidden pointer-events-none">
+      <!-- Offscreen processed reference image canvas drawn onto lucida-canvas via ctx.globalAlpha -->
+      <canvas id="reference-canvas" class="hidden"></canvas>
+      <input id="file-input" type="file" accept="image/*" class="hidden" />
+
+      <!-- Empty State Upload Prompt (Floating cleanly over live camera feed) -->
+      <div id="upload-prompt" class="z-10 p-4 max-w-sm w-full mx-4 pointer-events-auto transition-all duration-300">
+        <label for="file-input" id="drop-zone" class="glass-panel flex flex-col items-center justify-center p-6 sm:p-7 rounded-2xl border-2 border-dashed border-zinc-600/80 hover:border-amber-400/80 cursor-pointer transition-all group text-center">
+          <div class="w-12 h-12 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <i data-lucide="image-plus" class="w-6 h-6"></i>
+          </div>
+          <p class="text-base font-semibold text-white">Load Reference Image</p>
+          <p class="text-xs text-zinc-400 mt-1">Tap to choose from photos or drag & drop</p>
+          <div class="mt-4 flex items-center gap-2 text-[11px] font-mono text-zinc-400 bg-zinc-900/90 px-3 py-1.5 rounded-lg border border-zinc-800">
+            <span>JPG</span> • <span>PNG</span> • <span>WEBP</span> • <span>SVG</span>
+          </div>
+        </label>
+        <div class="mt-3 text-center">
+          <button id="btn-load-sample" class="text-xs text-zinc-200 hover:text-amber-400 underline underline-offset-4 transition">
+            Or try with a built-in architectural sketch sample
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 3. COMPOSITION GRID OVERLAY                                         -->
+    <!-- =================================================================== -->
+    <div id="grid-overlay" class="hidden absolute inset-0 pointer-events-none z-10"></div>
+
+    <!-- =================================================================== -->
+    <!-- 4. DRAG-AND-DROP FULLSCREEN HIGHLIGHT                                -->
+    <!-- =================================================================== -->
+    <div id="drag-overlay" class="hidden fixed inset-0 z-50 bg-studio-950/85 backdrop-blur-md flex items-center justify-center p-6 pointer-events-none">
+      <div class="border-2 border-dashed border-amber-400 rounded-3xl p-10 text-center max-w-md w-full bg-amber-500/5">
+        <i data-lucide="download" class="w-12 h-12 text-amber-400 mx-auto mb-3 animate-bounce"></i>
+        <h3 class="text-xl font-bold text-white">Drop Reference Image</h3>
+        <p class="text-sm text-zinc-300 mt-1">Release to overlay onto your live camera canvas</p>
+      </div>
+    </div>
+
+    <!-- Toast Notification Banner -->
+    <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 glass-panel px-4 py-2 rounded-full text-xs font-medium text-zinc-100 border border-white/15 opacity-0 pointer-events-none transition-all duration-300 transform -translate-y-2 flex items-center gap-2">
+      <span id="toast-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+      <span id="toast-msg">Notification</span>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 5. COLLAPSIBLE CONTROL DRAWER / POPOVER (HIDDEN BY DEFAULT)         -->
+    <!-- =================================================================== -->
+    <aside id="control-menu" aria-label="Camera Lucida Controls" class="control-popover fixed z-40 w-[calc(100vw-40px)] max-w-[360px] glass-panel rounded-3xl p-4 overflow-y-auto space-y-4 transition-all duration-200 origin-bottom-right opacity-0 scale-95 pointer-events-none translate-y-2">
+      
+      <!-- Drawer Header -->
+      <div class="flex items-center justify-between pb-2.5 border-b border-white/10">
+        <div class="flex items-center gap-2">
+          <span id="live-indicator" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+          <h1 class="text-xs font-semibold tracking-wide uppercase text-zinc-200">Camera Lucida Studio</h1>
+        </div>
+        <span id="lock-badge" class="hidden text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Locked</span>
+      </div>
+
+      <!-- Section 1: Camera Controls -->
+      <section class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+            <i data-lucide="video" class="w-3.5 h-3.5 text-amber-400"></i> Camera
+          </span>
+          <button id="btn-menu-start-cam" class="text-[11px] font-medium text-amber-400 hover:text-amber-300 transition flex items-center gap-1">
+            <i data-lucide="play" class="w-3 h-3"></i> Start / Restart
+          </button>
+        </div>
+
+        <select id="camera-select" aria-label="Select Camera Input" class="w-full bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 text-xs font-medium py-2.5 px-3 rounded-xl border border-white/10 focus:outline-none focus:border-amber-400 truncate cursor-pointer">
+          <option value="">Rear Camera (Auto)</option>
+        </select>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-switch-cam" class="py-2 px-3 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 active:bg-zinc-600 text-zinc-200 text-xs font-medium transition flex items-center justify-center gap-1.5">
+            <i data-lucide="switch-camera" class="w-3.5 h-3.5 text-amber-400"></i>
+            <span>Flip Cam</span>
+          </button>
+          <button id="btn-mirror-cam" class="py-2 px-3 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 active:bg-zinc-600 text-zinc-200 text-xs font-medium transition flex items-center justify-center gap-1.5">
+            <i data-lucide="flip-horizontal-2" class="w-3.5 h-3.5"></i>
+            <span>Mirror</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Section 2: Reference Image & Opacity -->
+      <section class="space-y-2.5 pt-3 border-t border-white/10">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+          <i data-lucide="image" class="w-3.5 h-3.5 text-amber-400"></i> Reference & Blend
+        </span>
+
+        <div class="grid grid-cols-2 gap-2">
+          <label for="file-input" class="py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+            <span>Upload Image</span>
+          </label>
+          <button id="btn-menu-sample" class="py-2 px-3 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition flex items-center justify-center gap-1.5">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+            <span>Sample Sketch</span>
+          </button>
+        </div>
+
+        <!-- Opacity Slider + Hold-to-Peek -->
+        <div class="flex items-center gap-2.5 pt-1">
+          <div class="flex-1 flex flex-col gap-1">
+            <div class="flex justify-between items-center text-[11px] font-medium text-zinc-400">
+              <span>Overlay Opacity</span>
+              <span id="opacity-value" class="font-mono text-amber-400 font-semibold">50%</span>
+            </div>
+            <input id="slider-opacity" type="range" min="0" max="100" value="50" class="w-full" />
+          </div>
+          <button id="btn-peek" title="Hold to temporarily hide reference image" class="px-3 py-2.5 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 active:bg-amber-500 active:text-zinc-950 text-zinc-200 font-medium text-xs transition flex items-center gap-1.5 shrink-0 select-none">
+            <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+            <span>Peek</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Section 3: Transform & Lock -->
+      <section class="space-y-2.5 pt-3 border-t border-white/10">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+            <i data-lucide="move" class="w-3.5 h-3.5 text-amber-400"></i> Transform & Lock
+          </span>
+          <div class="flex items-center gap-1.5">
+            <button id="btn-reset-transform" title="Reset Position, Scale & Rotation" class="px-2 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[11px] font-medium transition flex items-center gap-1">
+              <i data-lucide="rotate-ccw" class="w-3 h-3"></i> Reset
+            </button>
+            <button id="btn-lock" title="Lock Reference Image Position While Tracing" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition flex items-center gap-1 border border-transparent">
+              <i id="lock-icon" data-lucide="unlock" class="w-3 h-3"></i>
+              <span id="lock-text">Lock</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex flex-col gap-1">
+            <div class="flex justify-between text-[11px] text-zinc-400">
+              <span>Scale / Zoom</span>
+              <span id="scale-value" class="font-mono text-zinc-200">100%</span>
+            </div>
+            <input id="slider-scale" type="range" min="10" max="400" value="100" class="w-full" />
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <div class="flex justify-between text-[11px] text-zinc-400">
+              <span>Rotation</span>
+              <span id="rotate-value" class="font-mono text-zinc-200">0°</span>
+            </div>
+            <input id="slider-rotate" type="range" min="-180" max="180" value="0" class="w-full" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 4: Artist Filters & Grid Overlay -->
+      <section class="space-y-2.5 pt-3 border-t border-white/10">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+            <i data-lucide="sliders" class="w-3.5 h-3.5 text-amber-400"></i> Filters & Grid
+          </span>
+          <button id="btn-grid" class="px-2.5 py-1 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition flex items-center gap-1.5">
+            <i data-lucide="grid-3x3" class="w-3 h-3 text-amber-400"></i>
+            <span id="grid-label">Grid: Off</span>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">
+          <button data-filter="none" class="filter-btn active px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500 text-zinc-950 transition">
+            Normal
+          </button>
+          <button data-filter="grayscale" class="filter-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-800/80 text-zinc-300 hover:bg-white/10 transition">
+            B&W
+          </button>
+          <button data-filter="contrast" class="filter-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-800/80 text-zinc-300 hover:bg-white/10 transition">
+            Hi-Contrast
+          </button>
+          <button data-filter="edges" class="filter-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-800/80 text-zinc-300 hover:bg-white/10 transition flex items-center gap-1">
+            <i data-lucide="pen-tool" class="w-3 h-3"></i> Sobel Sketch
+          </button>
+          <button data-filter="invert" class="filter-btn px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-800/80 text-zinc-300 hover:bg-white/10 transition">
+            Invert
+          </button>
+        </div>
+      </section>
+    </aside>
+
+    <!-- =================================================================== -->
+    <!-- 6. BOTTOM-RIGHT FLOATING HAMBURGER MENU BUTTON (☰ / ✕)              -->
+    <!-- =================================================================== -->
+    <button id="btn-hamburger" aria-label="Toggle Studio Controls Menu" aria-expanded="false" aria-controls="control-menu" title="Toggle Controls (H / Esc)" class="fab-hamburger fixed z-50 w-13 h-13 p-3.5 rounded-2xl glass-panel border border-white/15 hover:border-amber-400/60 active:scale-95 text-zinc-100 shadow-2xl transition-all flex items-center justify-center">
+      <i id="hamburger-icon-open" data-lucide="menu" class="w-6 h-6 text-amber-400"></i>
+      <i id="hamburger-icon-close" data-lucide="x" class="w-6 h-6 text-amber-400 hidden"></i>
+    </button>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 7. APPLICATION LOGIC                                                  -->
+  <!-- ===================================================================== -->
+  <script>
+// ... existing code ... -->
+        // Filters & Overlays
+        filter: 'none',
+        gridMode: 0,
+        menuOpen: false,
+        rafId: null,
+      };
+
+      // ---------------------------------------------------------------------
+      // DOM References
+      // ---------------------------------------------------------------------
+      const el = {
+        video: document.getElementById('camera-feed'),
+        lucidaCanvas: document.getElementById('lucida-canvas'),
+        gestureBanner: document.getElementById('gesture-start-banner'),
+        btnEnableCamera: document.getElementById('btn-enable-camera'),
+        btnMenuStartCam: document.getElementById('btn-menu-start-cam'),
+        btnFallbackEnable: document.getElementById('btn-fallback-enable'),
+        cameraFallback: document.getElementById('camera-fallback'),
+        fallbackTitle: document.getElementById('fallback-title'),
+        fallbackMessage: document.getElementById('fallback-message'),
+        btnRetryCamera: document.getElementById('btn-retry-camera'),
+        btnPaperMode: document.getElementById('btn-paper-mode'),
+        liveIndicator: document.getElementById('live-indicator'),
+        cameraSelect: document.getElementById('camera-select'),
+
+        overlayViewport: document.getElementById('overlay-viewport'),
+        refCanvas: document.getElementById('reference-canvas'),
+        uploadPrompt: document.getElementById('upload-prompt'),
+        dragOverlay: document.getElementById('drag-overlay'),
+        fileInput: document.getElementById('file-input'),
+        btnLoadSample: document.getElementById('btn-load-sample'),
+        btnMenuSample: document.getElementById('btn-menu-sample'),
+
+        gridOverlay: document.getElementById('grid-overlay'),
+        gridLabel: document.getElementById('grid-label'),
+
+        // Hamburger Menu & Drawer Controls
+        btnHamburger: document.getElementById('btn-hamburger'),
+        hamburgerIconOpen: document.getElementById('hamburger-icon-open'),
+        hamburgerIconClose: document.getElementById('hamburger-icon-close'),
+        controlMenu: document.getElementById('control-menu'),
+        btnSwitchCam: document.getElementById('btn-switch-cam'),
+        btnMirrorCam: document.getElementById('btn-mirror-cam'),
+        btnGrid: document.getElementById('btn-grid'),
+        lockBadge: document.getElementById('lock-badge'),
+
+        // Blend, Lock & Transform Controls
+        btnPeek: document.getElementById('btn-peek'),
+        sliderOpacity: document.getElementById('slider-opacity'),
+        opacityValue: document.getElementById('opacity-value'),
+        btnLock: document.getElementById('btn-lock'),
+        lockIcon: document.getElementById('lock-icon'),
+        lockText: document.getElementById('lock-text'),
+
+        filterBtns: document.querySelectorAll('.filter-btn'),
+        btnResetTransform: document.getElementById('btn-reset-transform'),
+        sliderScale: document.getElementById('slider-scale'),
+        scaleValue: document.getElementById('scale-value'),
+        sliderRotate: document.getElementById('slider-rotate'),
+        rotateValue: document.getElementById('rotate-value'),
+
+        toast: document.getElementById('toast'),
+        toastMsg: document.getElementById('toast-msg'),
+      };
+
+      const mainCtx = el.lucidaCanvas.getContext('2d', { alpha: false });
+// ... existing code ... -->
+      el.btnEnableCamera.addEventListener('click', () => startCamera(true));
+      el.btnMenuStartCam.addEventListener('click', () => startCamera(true));
+      el.btnFallbackEnable.addEventListener('click', () => startCamera(true));
+      el.btnRetryCamera.addEventListener('click', () => startCamera(true));
+      el.btnPaperMode.addEventListener('click', enablePaperMode);
+// ... existing code ... -->
+      el.btnLoadSample.addEventListener('click', loadBuiltInSample);
+      el.btnMenuSample.addEventListener('click', loadBuiltInSample);
+
+      let dragCounter = 0;
+// ... existing code ... -->
+      el.filterBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const selected = btn.dataset.filter;
+          if (state.filter === selected) return;
+          state.filter = selected;
+
+          el.filterBtns.forEach((b) => {
+            b.classList.remove('bg-amber-500', 'text-zinc-950');
+            b.classList.add('bg-zinc-800/80', 'text-zinc-300', 'hover:bg-white/10');
+          });
+          btn.classList.add('bg-amber-500', 'text-zinc-950');
+          btn.classList.remove('bg-zinc-800/80', 'text-zinc-300', 'hover:bg-white/10');
+
+          renderProcessedImage();
+        });
+      });
+
+      el.btnGrid.addEventListener('click', () => {
+        state.gridMode = (state.gridMode + 1) % 3;
+        el.gridOverlay.classList.remove('hidden', 'grid-thirds', 'grid-squares');
+
+        if (state.gridMode === 0) {
+          el.gridOverlay.classList.add('hidden');
+          el.gridLabel.textContent = 'Grid: Off';
+          el.btnGrid.classList.remove('text-amber-300', 'bg-amber-500/20');
+          showToast('Composition grid hidden');
+        } else if (state.gridMode === 1) {
+          el.gridOverlay.classList.add('grid-thirds');
+          el.gridLabel.textContent = 'Grid: 3x3';
+          el.btnGrid.classList.add('text-amber-300', 'bg-amber-500/20');
+          showToast('Rule of Thirds grid');
+        } else {
+          el.gridOverlay.classList.add('grid-squares');
+          el.gridLabel.textContent = 'Grid: Square';
+          el.btnGrid.classList.add('text-amber-300', 'bg-amber-500/20');
+          showToast('Square proportion grid');
+        }
+      });
+
+      function setMenuOpen(open) {
+        state.menuOpen = open;
+        el.btnHamburger.setAttribute('aria-expanded', String(open));
+
+        if (open) {
+          el.controlMenu.classList.remove('opacity-0', 'scale-95', 'pointer-events-none', 'translate-y-2');
+          el.controlMenu.classList.add('opacity-100', 'scale-100', 'pointer-events-auto', 'translate-y-0');
+          el.hamburgerIconOpen.classList.add('hidden');
+          el.hamburgerIconClose.classList.remove('hidden');
+          el.btnHamburger.classList.add('border-amber-400/70', 'bg-zinc-900');
+        } else {
+          el.controlMenu.classList.add('opacity-0', 'scale-95', 'pointer-events-none', 'translate-y-2');
+          el.controlMenu.classList.remove('opacity-100', 'scale-100', 'pointer-events-auto', 'translate-y-0');
+          el.hamburgerIconOpen.classList.remove('hidden');
+          el.hamburgerIconClose.classList.add('hidden');
+          el.btnHamburger.classList.remove('border-amber-400/70', 'bg-zinc-900');
+        }
+      }
+
+      el.btnHamburger.addEventListener('click', () => setMenuOpen(!state.menuOpen));
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && state.hasImage && !state.isPeeking) {
+          e.preventDefault();
+          state.isPeeking = true;
+          updateOverlayOpacity();
+        } else if (e.key.toLowerCase() === 'l' && state.hasImage) {
+          el.btnLock.click();
+        } else if (e.key.toLowerCase() === 'h' || e.key === 'Escape') {
+          setMenuOpen(e.key === 'Escape' ? false : !state.menuOpen);
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space' && state.isPeeking) {
+          state.isPeeking = false;
+          updateOverlayOpacity();
+        }
+      });
+
+      // Start render loop and immediately attempt live phone camera startup
+      window.addEventListener('DOMContentLoaded', () => {
+        state.rafId = requestAnimationFrame(renderFrame);
+        startCamera(false);
+      });
+    })();
+  </script>
+</body>
+</html>
